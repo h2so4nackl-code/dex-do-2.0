@@ -1,0 +1,36 @@
+name: Verify PR 3 target directory
+on: push
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f4472aa20d729a51178ac0619c5f6ffd63e30212
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Wrapper smoke and local prerequisites
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "f4472aa20d729a51178ac0619c5f6ffd63e30212"
+          git diff --check HEAD^ HEAD
+          sh -n scripts/test-workspace.sh
+          sh -n scripts/test-workspace-smoke.sh
+          ./scripts/test-workspace-smoke.sh
+          python3 scripts/check-seller-test-env.py
+          rustc --version | grep '^rustc 1\.98\.0 '
+      - name: Selected seller integration with real HTTPS fixture
+        shell: bash
+        run: |
+          chosen='build path with spaces'
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/unused-target"
+          ./scripts/test-workspace.sh --target-dir "$chosen" -p tee-miner seller_serves_the_same_model_from_the_provider_in_each_deal
+          test -x "$chosen/debug/mock"
+          test ! -e "$CARGO_TARGET_DIR"
+      - name: Repeat selected integration with equals form and dev profile
+        shell: bash
+        run: |
+          ./scripts/test-workspace.sh '--target-dir=build path with spaces' --profile dev -p tee-miner seller_serves_the_same_model_from_the_provider_in_each_deal
