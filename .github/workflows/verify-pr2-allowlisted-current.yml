@@ -1,0 +1,29 @@
+name: Sandbox diagnostics exact-head verification
+on:
+  push:
+    branches: ['verify/pr2-allowlisted-current-b341c93']
+permissions:
+  contents: read
+jobs:
+  allowlisted-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'b341c9305f98a53868245a5221783deedd6d309a'
+          persist-credentials: false
+      - name: Confirm exact revision and toolchain
+        run: |
+          test "$(git rev-parse HEAD)" = "b341c9305f98a53868245a5221783deedd6d309a"
+          rustup toolchain install 1.98.0 --profile minimal
+          cargo +1.98.0 --version
+      - name: Reviewed diagnostics integration tests
+        run: cargo +1.98.0 test --locked -p sandbox-client --test diagnostic_reporting
+      - name: Reviewed local unit and mocked behavior tests
+        run: |
+          cargo +1.98.0 test --locked -p sandbox-client --lib diagnostic_tests::
+          cargo +1.98.0 test --locked -p sandbox-client --lib tests::an_unknown_funding_that_was_not_consumed_is_refused -- --exact
+          cargo +1.98.0 test --locked -p sandbox-client --lib tests::a_cut_command_stream_is_unknown_and_not_redispatched -- --exact
+      - name: Reviewed diagnostic documentation example
+        run: cargo +1.98.0 test --locked -p sandbox-client --doc Error::diagnostic_code
