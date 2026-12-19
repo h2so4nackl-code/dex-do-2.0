@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 'b341c9305f98a53868245a5221783deedd6d309a'
+          fetch-depth: 2
           persist-credentials: false
       - run: |
           test "$(git rev-parse HEAD)" = "b341c9305f98a53868245a5221783deedd6d309a"
