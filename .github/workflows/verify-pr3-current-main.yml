@@ -1,0 +1,80 @@
+name: Verify PR 3 against pinned current main
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify/pr3-main-c40ce8e]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gosh-sh/dex-do-2.0
+          ref: c40ce8e591ba0f902b352c620896849010f10d71
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare exact local integration tree
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pr3-evidence"
+          test "$(git rev-parse HEAD)" = c40ce8e591ba0f902b352c620896849010f10d71
+          git fetch --no-tags https://github.com/gosh-sh/dex-do-2.0.git f4472aa20d729a51178ac0619c5f6ffd63e30212
+          git -c user.name='PR 3 validation' -c user.email='validation@example.invalid' merge --no-ff --no-commit FETCH_HEAD
+          test "$(git write-tree)" = 327ff6501beca4f90246728fe2085dd95ab51a9e
+          git diff --cached --check
+          git diff --cached --binary > "$RUNNER_TEMP/pr3-evidence/pr3-on-main.patch"
+          git rev-parse HEAD MERGE_HEAD > "$RUNNER_TEMP/pr3-evidence/revisions.txt"
+          rustup toolchain install 1.98.0 --profile minimal --component rustfmt --component clippy --target x86_64-unknown-linux-musl
+          rustc --version | tee "$RUNNER_TEMP/pr3-evidence/rustc.txt"
+          rustc --version | grep '^rustc 1\.98\.0 '
+      - name: Wrapper smoke and socket prerequisites
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          { sh -n scripts/test-workspace.sh
+            sh -n scripts/test-workspace-smoke.sh
+            ./scripts/test-workspace-smoke.sh
+            python3 scripts/check-seller-test-env.py
+          } 2>&1 | tee "$RUNNER_TEMP/pr3-evidence/smoke-preflight.log"
+      - name: Selected integration with separated target option
+        id: integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/test-workspace.sh --target-dir 'build path with spaces' -p tee-miner \
+            seller_serves_the_same_model_from_the_provider_in_each_deal \
+            2>&1 | tee "$RUNNER_TEMP/pr3-evidence/selected.log"
+          test -x 'build path with spaces/debug/mock'
+      - name: Selected integration with equals target option and dev profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/test-workspace.sh '--target-dir=build path with spaces' --profile dev \
+            -p tee-miner seller_serves_the_same_model_from_the_provider_in_each_deal \
+            2>&1 | tee "$RUNNER_TEMP/pr3-evidence/selected-dev.log"
+      - name: Complete default workspace suite
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.preflight.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/test-workspace.sh '--target-dir=build path with spaces' --no-fail-fast \
+            2>&1 | tee "$RUNNER_TEMP/pr3-evidence/workspace.log"
+      - name: Preserve validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr3-main-c40ce8e-evidence
+          path: ${{ runner.temp }}/pr3-evidence/
+          if-no-files-found: warn
+          retention-days: 14
